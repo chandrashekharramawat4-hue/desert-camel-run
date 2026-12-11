@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Desert Camel Run</title>
+<meta name="claude:search" content="Desert Camel Run is a one-tap endless runner game. A camel runs through a desert and you tap to flip gravity between the floor and the ceiling to dodge cactus on both sides. There is a Daily Run with the same track for everyone and a Free Run, plus unlockable animal characters and day, sunset and night themes. Similar to gravity-flip runners like Gravity Guy.">
+<style>
+:root{--bg:#1c1917;--fg:#fff7ed;--accent:#f59e0b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#fef3c7;--fg:#292524}}
+:root[data-theme="dark"]{--bg:#1c1917;--fg:#fff7ed}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,sans-serif;display:flex;flex-direction:column;align-items:center;overflow:hidden;touch-action:none;user-select:none}
+#wrap{position:relative;flex:1;width:100%;max-width:520px;min-height:0}
+canvas{width:100%;height:100%;display:block}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:24px;background:rgba(28,25,23,.62);color:#fff7ed}
+#msg h1{margin:0;font-size:1.9rem}
+#msg p{margin:0}
+button{font-size:1.05rem;font-weight:700;padding:12px 26px;border:0;border-radius:999px;background:var(--accent);color:#1c1917;min-width:200px}
+button.alt{background:#fff7ed}
+#f{font-size:12px;opacity:.7;padding:6px 0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ch{font-size:2rem;padding:10px;min-width:0;border-radius:16px}
+.ch small{font-size:.7rem}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas><div id="msg"></div></div>
+<div id="f">© 2026 Chandra Shekhar Ramawat · Desert Camel Run</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),msg=document.getElementById('msg');
+let W,H;
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(d,0,0,d,0,0);W=r.width;H=r.height}
+addEventListener('resize',size);size();
+const today=new Date().toISOString().slice(0,10);
+function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function mk(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function lsGet(k){try{return +localStorage.getItem(k)||0}catch(e){return 0}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+const BAND=40,PX=70,CS=16;
+const CH=[['🐪','Camel',0],['🦎','Lizard',100],['🐎','Horse',250],['🦊','Fox',500],['🐇','Rabbit',800],['🦅','Eagle',1200]];
+const TH=[['☀️ Day',['#fcd34d','#fdba74','#fcd34d'],'#b45309','rgba(255,255,255,.6)'],['🌇 Sunset',['#7c3aed','#fb7185','#fdba74'],'#7c2d12','rgba(254,240,138,.8)'],['🌙 Night',['#0f172a','#1e3a8a','#312e81'],'#44403c','rgba(226,232,240,.8)']];
+function topScore(){return lsGet('camelTop')}
+let ci=lsGet('camelC'),ti=lsGet('camelT');
+if(!CH[ci]||CH[ci][2]>topScore())ci=0;
+if(!TH[ti])ti=0;
+let mode,rnd,obs,py,vy,dir,dist,speed,run,last,ng,off,score;
+function menu(){run=false;msg.style.display='flex';
+msg.innerHTML='<h1>'+CH[ci][0]+' Desert Camel Run</h1><p>Tap to flip gravity.<br>Dodge the cactus on both sides.</p><button onclick="start(\'daily\')">Daily Run</button><p style="font-size:13px;opacity:.8">Same track for everyone today</p><button class="alt" onclick="start(\'free\')">Free Run</button><button class="alt" onclick="chars()">Characters</button><button class="alt" onclick="theme()">Theme: '+TH[ti][0]+'</button><button class="alt" onclick="help()">How to play</button>'}
+function chars(){const t=topScore();msg.innerHTML='<h1>Choose character</h1><p>Best distance: '+t+' m</p><div class="grid">'+CH.map((c,i)=>t>=c[2]?'<button class="ch'+(i===ci?'':' alt')+'" onclick="pick('+i+')">'+c[0]+'<br><small>'+c[1]+'</small></button>':'<button class="ch alt" disabled style="opacity:.5">🔒<br><small>'+c[2]+' m</small></button>').join('')+'</div><button class="alt" onclick="menu()">Back</button>'}
+function pick(i){ci=i;lsSet('camelC',i);menu()}
+function theme(){ti=(ti+1)%TH.length;lsSet('camelT',ti);draw();menu()}
+function help(){msg.innerHTML='<h1>How to play</h1><p>Tap anywhere to flip gravity between the floor and the ceiling.<br>Dodge cactus on both sides.<br>Run far to unlock new characters.<br>Daily Run is the same track for everyone.</p><button onclick="menu()">Back</button>'}
+function start(m){mode=m;rnd=m==='daily'?mk(hash(today)):Math.random;obs=[];dir=1;py=H-BAND-CS;vy=0;dist=0;speed=260;ng=300;off=0;score=0;run=true;last=performance.now();msg.style.display='none';requestAnimationFrame(loop)}
+function flip(){if(run){dir=-dir}}
+cv.addEventListener('pointerdown',flip);
+addEventListener('keydown',e=>{if(e.code==='Space')flip()});
+function crash(){run=false;adCrash();const k=mode==='daily'?'camelD'+today:'camelF';let b=lsGet(k);if(score>b){b=score;lsSet(k,b)}const pt=topScore();if(score>pt)lsSet('camelTop',score);const nu=CH.filter(c=>c[2]>pt&&c[2]<=score).map(c=>c[0]+' '+c[1]);
+msg.style.display='flex';
+msg.innerHTML='<h1>Crashed! 💥</h1><p>Distance: <b>'+score+' m</b></p>'+(nu.length?'<p>🎉 Unlocked: '+nu.join(', ')+'</p>':'')+'<p>Best ('+(mode==='daily'?'today':'free')+'): '+b+' m</p><button onclick="start(\''+mode+'\')">Run again</button><button class="alt" onclick="share()">Challenge a friend</button><button class="alt" onclick="menu()">Menu</button>'}
+function share(){const t='I ran '+score+' m in '+(mode==='daily'?"today's":'a')+' Desert Camel Run 🐪 Can you beat me?';
+try{if(navigator.share){navigator.share({text:t,url:location.href});return}}catch(e){}
+try{navigator.clipboard.writeText(t+' '+location.href);alert('Copied!')}catch(e){}}
+function loop(t){if(!run)return;const dt=Math.min((t-last)/1000,.05);last=t;
+speed=Math.min(640,260+dist/60);dist+=speed*dt;score=Math.floor(dist/10);off+=speed*dt;
+const d=H-2*BAND-2*CS,a=8*d;vy+=a*dir*dt;py+=vy*dt;
+const hi=H-BAND-CS,lo=BAND+CS;if(py>hi){py=hi;vy=0}if(py<lo){py=lo;vy=0}
+const l=obs[obs.length-1];
+if(!l||l.x<W-ng){const h=40+rnd()*34;obs.push({x:W+30,lane:rnd()<.5?0:1,h,w:h*.5});ng=speed*.7+80+rnd()*180}
+for(const o of obs)o.x-=speed*dt;obs=obs.filter(o=>o.x>-50);
+for(const o of obs){const y1=o.lane?BAND:H-BAND-o.h,y2=o.lane?BAND+o.h:H-BAND;
+if(PX+CS-4>o.x-o.w/2&&PX-CS+4<o.x+o.w/2&&py+CS-4>y1&&py-CS+4<y2){draw();return crash()}}
+draw();requestAnimationFrame(loop)}
+function draw(){
+const g=ctx.createLinearGradient(0,0,0,H);const T=TH[ti];g.addColorStop(0,T[1][0]);g.addColorStop(.5,T[1][1]);g.addColorStop(1,T[1][2]);
+ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ctx.fillStyle=T[3];ctx.beginPath();ctx.arc(W*.75,H/2,34,0,7);ctx.fill();
+ctx.fillStyle='rgba(180,83,9,.35)';
+for(const[dy,s,k]of[[0,.25,1],[0,.25,-1]]){ctx.beginPath();const yb=k>0?H-BAND:BAND;ctx.moveTo(0,yb);
+for(let x=0;x<=W;x+=8)ctx.lineTo(x,yb-k*(28+16*Math.sin((x+off*s)/60)));ctx.lineTo(W,yb);ctx.fill()}
+ctx.fillStyle=T[2];ctx.fillRect(0,H-BAND,W,BAND);ctx.fillRect(0,0,W,BAND);
+ctx.textAlign='center';
+for(const o of obs){ctx.save();ctx.translate(o.x,o.lane?BAND:H-BAND);if(o.lane)ctx.scale(1,-1);ctx.font=o.h*1.05+'px serif';ctx.textBaseline='bottom';ctx.fillText('🌵',0,0);ctx.restore()}
+ctx.save();ctx.translate(PX,py);if(dir<0)ctx.scale(1,-1);ctx.font='34px serif';ctx.textBaseline='middle';ctx.fillText(CH[ci][0],0,0);ctx.restore();
+ctx.fillStyle='#fff7ed';ctx.font='bold 18px system-ui';ctx.textBaseline='middle';ctx.textAlign='left';ctx.fillText(score+' m',14,BAND/2);
+ctx.textAlign='right';ctx.fillText(mode==='daily'?'Daily '+today:'Free run',W-14,BAND/2)}
+
+/* ===== AdMob (works only inside the Capacitor Android app) ===== */
+const TESTING=true; /* set to false for the final release build */
+const AD_BANNER='ca-app-pub-1242428502829234/5379140447';
+const AD_INTER='ca-app-pub-1242428502829234/7594240244';
+const TEST_BANNER='ca-app-pub-3940256099942544/6300978111';
+const TEST_INTER='ca-app-pub-3940256099942544/1033173712';
+let crashes=0;
+function AM(){try{return window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()?Capacitor.Plugins.AdMob:null}catch(e){return null}}
+async function adsInit(){const A=AM();if(!A)return;try{
+await A.initialize({initializeForTesting:TESTING});
+document.body.style.paddingBottom='60px';size();draw();
+await A.showBanner({adId:TESTING?TEST_BANNER:AD_BANNER,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:0,isTesting:TESTING});
+await A.prepareInterstitial({adId:TESTING?TEST_INTER:AD_INTER,isTesting:TESTING})}catch(e){}}
+async function adCrash(){const A=AM();if(!A)return;crashes++;if(crashes%2)return;
+setTimeout(async()=>{try{await A.showInterstitial()}catch(e){}
+try{await A.prepareInterstitial({adId:TESTING?TEST_INTER:AD_INTER,isTesting:TESTING})}catch(e){}},700)}
+document.addEventListener('deviceready',adsInit);
+addEventListener('load',()=>setTimeout(adsInit,500));
+size();py=H-BAND-CS;dir=1;obs=[];mode='free';score=0;speed=260;draw();menu();
+</script>
+</body>
+</html>
